@@ -22,12 +22,14 @@ const loadConfigPage = () => import('./pages/ConfigPage');
 const loadBillingPage = () => import('./pages/BillingPage');
 const loadLandingPage = () => import('./pages/LandingPage');
 const loadDiagnosticsModal = () => import('./components/DiagnosticsModal');
+const loadWrappedPage = () => import('./pages/WrappedPage');
 
 const JobsPage = lazy(loadJobsPage);
 const ConfigPage = lazy(loadConfigPage);
 const BillingPage = lazy(loadBillingPage);
 const LandingPage = lazy(loadLandingPage);
 const DiagnosticsModal = lazy(loadDiagnosticsModal);
+const WrappedPage = lazy(loadWrappedPage);
 
 const navItemBase = 'rounded-md px-3 py-1.5 text-sm font-medium';
 const navItemInactive = 'text-gray-700 hover:text-gray-900 hover:bg-gray-50';
@@ -167,7 +169,7 @@ function AppShell() {
   const previousPathname = previousPathnameRef.current;
   const locationState = location.state as { fromPath?: string } | null;
   const homeNavigationState = { fromPath: location.pathname };
-  const homeTransitionSources = ['/login', '/jobs', '/config', '/billing'];
+  const homeTransitionSources = ['/login', '/jobs', '/config', '/billing', '/wrapped'];
   const homeTransitionSource = locationState?.fromPath ?? previousPathname;
   const shouldAnimateHomePage =
     isHomeRoute(location.pathname) &&
@@ -213,6 +215,9 @@ function AppShell() {
                 aria-current={isHomeRoute(location.pathname) ? 'page' : undefined}
               >
                 Home
+              </NavLink>
+              <NavLink to="/wrapped" className={deskItemClass}>
+                Wrapped
               </NavLink>
               {showBillingLink && (
                 <NavLink to="/billing" className={deskItemClass}>
@@ -299,6 +304,9 @@ function AppShell() {
                     >
                       Home
                     </NavLink>
+                    <NavLink to="/wrapped" className={({ isActive }) => `block ${navItemClass({ isActive })}`}>
+                      Wrapped
+                    </NavLink>
                     {showBillingLink && (
                       <NavLink to="/billing" className={({ isActive }) => `block ${navItemClass({ isActive })}`}>
                         Billing
@@ -353,6 +361,16 @@ function AppShell() {
         <Routes>
           <Route path="/" element={homeRouteElement} />
           <Route path="/feeds/:feedId" element={homeRouteElement} />
+          <Route
+            path="/wrapped"
+            element={
+              <PageTransitionFrame key="wrapped" transitionKey="wrapped">
+                <Suspense fallback={null}>
+                  <WrappedPage />
+                </Suspense>
+              </PageTransitionFrame>
+            }
+          />
           {showBillingLink && (
             <Route
               path="/billing"
