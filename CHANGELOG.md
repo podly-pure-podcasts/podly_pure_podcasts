@@ -1,3 +1,10 @@
+# [2.13.0](https://github.com/podly-pure-podcasts/podly_pure_podcasts/compare/v2.12.0...v2.13.0) (2026-12-08)
+
+
+### Features
+
+* **wrapped:** add a yearly Wrapped recap of processed episodes ([#306](https://github.com/podly-pure-podcasts/podly_pure_podcasts/issues/306)) ([4830a51](https://github.com/podly-pure-podcasts/podly_pure_podcasts/commit/4830a51a273d1b2719239d4d3d79f6dc79850097))
+
 # [2.12.0](https://github.com/podly-pure-podcasts/podly_pure_podcasts/compare/v2.11.1...v2.12.0) (2026-11-26)
 
 
