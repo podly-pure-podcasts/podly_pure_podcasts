@@ -43,3 +43,31 @@ class TestPostsFunctions:
 
             # Verify debug logging for no processed file
             mock_logger.debug.assert_called()
+
+    @patch("app.posts._remove_file_if_exists")
+    @patch("app.posts._dedupe_and_find_existing")
+    @patch("app.posts._collect_processed_paths")
+    @patch("app.posts.get_and_make_download_path")
+    def test_remove_associated_files_keep_unprocessed(
+        self,
+        mock_get_download_path,
+        mock_collect_paths,
+        mock_dedupe,
+        mock_remove_file,
+        app,
+    ):
+        """keep_unprocessed leaves the unprocessed audio and removes the processed one."""
+        with app.app_context():
+            mock_collect_paths.return_value = [Path("/path/to/processed.mp3")]
+            mock_dedupe.return_value = (
+                [Path("/path/to/processed.mp3")],
+                Path("/path/to/processed.mp3"),
+            )
+            mock_get_download_path.return_value = "/path/to/unprocessed.mp3"
+
+            post = Post(id=1, title="Test Post")
+
+            remove_associated_files(post, keep_unprocessed=True)
+
+            removed = [call.args[0] for call in mock_remove_file.call_args_list]
+            assert removed == [Path("/path/to/processed.mp3")]

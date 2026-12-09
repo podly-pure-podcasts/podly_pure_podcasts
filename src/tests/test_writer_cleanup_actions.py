@@ -166,3 +166,38 @@ def test_clear_post_processing_data_keep_transcript_preserves_transcript(app) ->
         )
         assert Identification.query.count() == 0
         assert ProcessingJob.query.filter_by(post_guid=post.guid).count() == 0
+
+
+def test_clear_post_processing_data_keep_transcript_keeps_existing_unprocessed_audio(
+    app, tmp_path
+) -> None:
+    unprocessed = tmp_path / "in.mp3"
+    unprocessed.write_bytes(b"audio")
+
+    with app.app_context():
+        feed = Feed(
+            title="Test Feed",
+            description="Test Description",
+            author="Test Author",
+            rss_url="https://example.com/feed.xml",
+        )
+        db.session.add(feed)
+        db.session.commit()
+
+        post = Post(
+            guid="cleanup-keep-unprocessed-guid",
+            title="Cleanup Keep Unprocessed Episode",
+            download_url="https://example.com/episode.mp3",
+            feed_id=feed.id,
+            unprocessed_audio_path=str(unprocessed),
+            processed_audio_path="/tmp/out.mp3",
+        )
+        db.session.add(post)
+        db.session.commit()
+
+        clear_post_processing_data_keep_transcript_action({"post_id": post.id})
+        db.session.commit()
+        db.session.refresh(post)
+
+        assert post.unprocessed_audio_path == str(unprocessed)
+        assert post.processed_audio_path is None

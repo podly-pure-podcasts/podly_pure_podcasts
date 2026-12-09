@@ -206,7 +206,10 @@ def clear_post_processing_data_keep_transcript_action(
     )
 
     # Reset output and derived processing fields, but preserve transcript/model calls.
-    post.unprocessed_audio_path = None
+    # The unprocessed audio is kept (the transcript timestamps belong to it) unless
+    # its file is gone.
+    if post.unprocessed_audio_path and not os.path.exists(post.unprocessed_audio_path):
+        post.unprocessed_audio_path = None
     post.processed_audio_path = None
     post.duration = None
     post.chapter_data = None
