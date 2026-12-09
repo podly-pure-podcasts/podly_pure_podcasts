@@ -84,9 +84,10 @@ def _remove_file_if_exists(path: Path | None, file_type: str, post_id: int) -> N
         logger.error(f"Failed to remove {file_type} file {path}: {e}")
 
 
-def remove_associated_files(post: Post) -> None:
+def remove_associated_files(post: Post, keep_unprocessed: bool = False) -> None:
     """
     Remove unprocessed and processed audio files associated with a post.
+    With keep_unprocessed=True the unprocessed source audio is left on disk.
     Computes paths from post/feed metadata to ensure files are found even
     if database paths are already cleared.
 
@@ -110,7 +111,8 @@ def remove_associated_files(post: Post) -> None:
             processed_abs_path = Path(post.processed_audio_path).resolve()
 
         # Remove audio files
-        _remove_file_if_exists(unprocessed_abs_path, "unprocessed audio", post.id)
+        if not keep_unprocessed:
+            _remove_file_if_exists(unprocessed_abs_path, "unprocessed audio", post.id)
 
         if processed_abs_path:
             _remove_file_if_exists(processed_abs_path, "processed audio", post.id)
@@ -177,7 +179,9 @@ def clear_post_processing_data_keep_transcript(post: Post) -> None:
             post.id,
         )
 
-        remove_associated_files(post)
+        # The kept transcript timestamps belong to the original download, so keep
+        # that file: a re-download (e.g. dynamic ad insertion) would not line up.
+        remove_associated_files(post, keep_unprocessed=True)
 
         writer_client.action(
             "clear_post_processing_data_keep_transcript",
