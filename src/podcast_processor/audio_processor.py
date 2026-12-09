@@ -127,13 +127,18 @@ class AudioProcessor:
             return
 
         for group in ad_groups:
-            overlap_window = self._refined_overlap_window_for_group(group, parsed)
-            if overlap_window is None:
-                continue
-            refined_start_min, refined_end_max = overlap_window
+            refined_start_min, refined_end_max = self._refined_limits_for_group(
+                group, parsed
+            )
 
-            new_start = max(group.start_time, refined_start_min)
-            new_end = min(group.end_time, refined_end_max)
+            # A merged group can span blocks that were never refined, so only
+            # clamp an edge when a refined block actually covers that edge.
+            new_start = group.start_time
+            if refined_start_min is not None:
+                new_start = max(new_start, refined_start_min)
+            new_end = group.end_time
+            if refined_end_max is not None:
+                new_end = min(new_end, refined_end_max)
             if new_end > new_start:
                 group.start_time = new_start
                 group.end_time = new_end
@@ -184,25 +189,38 @@ class AudioProcessor:
         return parsed
 
     @staticmethod
-    def _refined_overlap_window_for_group(
+    def _refined_limits_for_group(
         group: Any,
         parsed: list[tuple[float, float, float, float]],
-    ) -> tuple[float, float] | None:
-        overlaps: list[tuple[float, float]] = []
+    ) -> tuple[float | None, float | None]:
+        """Refined (start, end) limits for a group; None leaves that edge as is.
+
+        The edges of a group are segment edges, and AdClassifier keeps every
+        segment that overlaps a refined window. So a refined block limits the
+        start (end) only if its refined window overlaps the first (last)
+        segment of the group; the window may also extend beyond the original
+        block.
+        """
+        segments = getattr(group, "segments", None) or []
+        first = segments[0] if segments else None
+        last = segments[-1] if segments else None
+
+        starts: list[float] = []
+        ends: list[float] = []
         for orig_start, orig_end, refined_start, refined_end in parsed:
-            overlap = max(
-                0.0,
-                min(group.end_time, orig_end) - max(group.start_time, orig_start),
-            )
-            if overlap > 0.0:
-                overlaps.append((refined_start, refined_end))
+            overlap = min(group.end_time, orig_end) - max(group.start_time, orig_start)
+            if overlap <= 0.0:
+                continue
+            if first is None or (
+                refined_start <= first.end_time and refined_end >= first.start_time
+            ):
+                starts.append(refined_start)
+            if last is None or (
+                refined_start <= last.end_time and refined_end >= last.start_time
+            ):
+                ends.append(refined_end)
 
-        if not overlaps:
-            return None
-
-        refined_start_min = min(s for s, _ in overlaps)
-        refined_end_max = max(e for _, e in overlaps)
-        return refined_start_min, refined_end_max
+        return (min(starts) if starts else None, max(ends) if ends else None)
 
     def merge_ad_segments(
         self,
