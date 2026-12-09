@@ -6,6 +6,7 @@ from flask import Flask
 
 from app.extensions import db
 from app.models import Feed, Identification, Post, TranscriptSegment
+from podcast_processor.ad_merger import AdMerger
 from podcast_processor.audio_processor import AudioProcessor
 from shared.config import Config
 from shared.test_utils import create_standard_test_config
@@ -77,6 +78,94 @@ def test_get_ad_segments(app: Flask) -> None:
 
             assert len(segments) == 1
             assert segments[0] == (0.0, 10.0)
+
+
+def _merged_window_after_refinement(
+    processor: AudioProcessor,
+    ad_windows: list[tuple[float, float]],
+    refined: list[tuple[float, float, float, float]],
+) -> tuple[float, float]:
+    """Merge real segments like get_ad_segments() and apply persisted refinement.
+
+    `refined` holds (orig_start, orig_end, refined_start, refined_end) tuples.
+    """
+    segments = [
+        TranscriptSegment(
+            id=n, post_id=1, sequence_num=n, start_time=a, end_time=b, text="ad"
+        )
+        for n, (a, b) in enumerate(ad_windows, start=1)
+    ]
+    identifications = [
+        Identification(transcript_segment_id=seg.id, label="ad", confidence=0.95)
+        for seg in segments
+    ]
+    groups = AdMerger().merge(segments, identifications, max_gap=60.0)
+    assert len(groups) == 1
+
+    post_row = MagicMock()
+    post_row.refined_ad_boundaries = [
+        {
+            "orig_start": o_start,
+            "orig_end": o_end,
+            "refined_start": r_start,
+            "refined_end": r_end,
+        }
+        for o_start, o_end, r_start, r_end in refined
+    ]
+    with patch.object(processor, "_safe_get_post_row", return_value=post_row):
+        processor._apply_refined_boundaries(Post(id=1, title="Test Post"), groups)
+    return groups[0].start_time, groups[0].end_time
+
+
+@pytest.mark.parametrize(
+    ("ad_windows", "refined", "expected"),
+    [
+        pytest.param(
+            # Issue #307: second ad block is too short to be refined.
+            [(0.5, 10.0), (10.0, 20.0), (20.0, 31.9), (58.1, 60.4)],
+            [(0.5, 31.9, 0.5, 31.9)],
+            (0.5, 60.4),
+            id="unrefined-tail-is-kept",
+        ),
+        pytest.param(
+            [(0.5, 10.0), (50.0, 60.0), (70.0, 90.0)],
+            [(70.0, 90.0, 70.0, 90.0)],
+            (0.5, 90.0),
+            id="unrefined-head-is-kept",
+        ),
+        pytest.param(
+            # Content segments touching the ad (20-60) were kept by refinement.
+            [(0.0, 20.0), (20.0, 40.0), (40.0, 60.0), (60.0, 70.0)],
+            [(20.0, 60.0, 20.0, 60.0)],
+            (20.0, 60.0),
+            id="refined-equals-original-trims-touching-content",
+        ),
+        pytest.param(
+            # Refinement extended the start back to 12s.
+            [(0.0, 20.0), (20.0, 40.0), (40.0, 60.0)],
+            [(20.0, 60.0, 12.0, 57.4)],
+            (12.0, 57.4),
+            id="extended-start-trims-to-refined-start",
+        ),
+        pytest.param(
+            [(10.0, 30.0), (30.0, 50.0), (50.0, 60.0)],
+            [(10.0, 60.0, 12.5, 57.0)],
+            (12.5, 57.0),
+            id="single-block-narrowed-on-both-edges",
+        ),
+    ],
+)
+def test_apply_refined_boundaries_on_merged_group(
+    test_processor_with_mocks: AudioProcessor,
+    ad_windows: list[tuple[float, float]],
+    refined: list[tuple[float, float, float, float]],
+    expected: tuple[float, float],
+) -> None:
+    """Refined limits clamp only the group edges that a refined block covers."""
+    assert (
+        _merged_window_after_refinement(test_processor_with_mocks, ad_windows, refined)
+        == expected
+    )
 
 
 def test_merge_ad_segments(
