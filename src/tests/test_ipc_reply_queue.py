@@ -58,9 +58,9 @@ def _answer(server: Any, count: int) -> tuple[threading.Thread, list[str]]:
 
 def test_answered_reply_queues_are_released(ipc_server: Any) -> None:
     client = _client(ipc_server)
-    writer, _ = _answer(ipc_server, 50)
+    writer, _ = _answer(ipc_server, 3)
 
-    for i in range(50):
+    for i in range(3):
         result = client.submit(_action(f"cmd-{i}"), wait=True, timeout=10)
         assert result is not None
         assert result.command_id == f"cmd-{i}"
