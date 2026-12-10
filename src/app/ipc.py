@@ -64,3 +64,20 @@ def make_client_manager(
     manager = QueueManager(address=address, authkey=authkey)
     manager.connect()
     return manager
+
+
+def send_reply(server: Any, reply_queue: Any, result: Any) -> None:
+    """Reply to a waiting caller, then drop the server's hold on its reply queue.
+
+    Unpickling the caller's proxy here, in the manager's own process, adds the
+    queue to the server's id_to_local_proxy_obj, which multiprocessing never
+    clears (CPython gh-103136), so every answered command leaked a queue (#312).
+    """
+    try:
+        reply_queue.put(result)
+    finally:
+        try:
+            server.id_to_local_proxy_obj.pop(reply_queue._token.id, None)
+        except Exception:  # noqa: BLE001
+            # Best-effort: these are multiprocessing internals.
+            pass
