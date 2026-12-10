@@ -2,7 +2,7 @@ import logging
 import threading
 import time
 
-from app.ipc import get_queue, make_server_manager
+from app.ipc import get_queue, make_server_manager, send_reply
 from app.logger import setup_logger
 from app.writer.protocol import WriteCommandType
 
@@ -72,7 +72,7 @@ def run_writer_service() -> None:
                         "[WRITER] Sending reply for command id=%s",
                         getattr(cmd, "id", None),
                     )
-                cmd.reply_queue.put(result)
+                send_reply(server, cmd.reply_queue, result)
 
         except Exception as e:
             logger.error("Error in writer loop: %s", e, exc_info=True)
