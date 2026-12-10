@@ -2,6 +2,7 @@ import gc
 import threading
 from collections.abc import Generator
 from multiprocessing import process
+from multiprocessing.connection import Client
 from typing import Any, cast
 
 import pytest
@@ -13,19 +14,39 @@ from app.writer.protocol import WriteCommand, WriteCommandType, WriteResult
 
 @pytest.fixture
 def ipc_server() -> Generator[Any, None, None]:
-    # A real manager server in a thread, as the writer service runs it.
+    # A real manager server in this process, as the writer service runs it.
     server = cast(Any, make_server_manager(address=("127.0.0.1", 0)).get_server())
     # make_client_manager re-registers "Queue" without its callable on the shared
     # QueueManager class; the writer, in its own process, keeps the original.
     server.registry = dict(server.registry)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    # What serve_forever does, but with an accept loop that can stop: the stock
+    # one never exits.
+    process.current_process()._manager_server = server  # type: ignore[attr-defined]
+    server.stop_event = threading.Event()
+
+    def accept() -> None:
+        while not server.stop_event.is_set():
+            conn = server.listener.accept()
+            threading.Thread(
+                target=server.handle_request, args=(conn,), daemon=True
+            ).start()
+
+    thread = threading.Thread(target=accept, daemon=True)
     thread.start()
+    _drain_commands()
     yield server
     server.stop_event.set()
-    server.listener.close()
+    Client(server.address, authkey=server.authkey).close()  # wake accept()
     thread.join(timeout=5)
-    # serve_forever marks this process as the manager's; undo it for other tests.
+    server.listener.close()
     del process.current_process()._manager_server  # type: ignore[attr-defined]
+    _drain_commands()
+
+
+def _drain_commands() -> None:
+    # The command queue is module-global; don't let one test answer another's.
+    while not get_queue().empty():
+        get_queue().get_nowait()
 
 
 def _client(server: Any) -> WriterClient:
@@ -74,6 +95,7 @@ def test_late_reply_after_a_timeout_is_delivered_and_released(
     ipc_server: Any,
 ) -> None:
     client = _client(ipc_server)
+    held_before = set(ipc_server.id_to_obj)
     with pytest.raises(TimeoutError):
         client.submit(_action("cmd-1"), wait=True, timeout=0.05)
     # The caller has dropped its proxy, so only the server's entry keeps the queue
@@ -85,3 +107,4 @@ def test_late_reply_after_a_timeout_is_delivered_and_released(
 
     assert replied == ["cmd-1"]
     assert ipc_server.id_to_local_proxy_obj == {}
+    assert set(ipc_server.id_to_obj) == held_before
