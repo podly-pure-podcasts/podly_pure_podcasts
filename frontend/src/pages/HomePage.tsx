@@ -394,7 +394,7 @@ export default function HomePage() {
       {detailFeed && (
         <div
           ref={panelRef}
-          className="fixed inset-x-0 top-[49px] bottom-0 z-30 flex flex-col overflow-hidden bg-surface shadow-[-12px_0_32px_rgba(0,0,0,0.28)] lg:static lg:inset-auto lg:z-auto lg:flex-1 lg:flex-[2] lg:rounded-lg lg:border lg:border-gray-200 lg:shadow-sm"
+          className="absolute inset-0 z-30 flex flex-col overflow-hidden bg-surface shadow-[-12px_0_32px_rgba(0,0,0,0.28)] lg:static lg:inset-auto lg:z-auto lg:flex-1 lg:flex-[2] lg:rounded-lg lg:border lg:border-gray-200 lg:shadow-sm"
         >
           <FeedDetail 
             feed={detailFeed}

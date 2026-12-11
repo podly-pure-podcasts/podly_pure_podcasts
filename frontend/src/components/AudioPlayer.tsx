@@ -206,7 +206,7 @@ export default function AudioPlayer() {
   const shouldShowError = error && error !== dismissedError;
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-200 bg-surface shadow-lg">
+    <div className="relative z-50 shrink-0 border-t border-gray-200 bg-surface shadow-lg">
       <div className="mx-auto max-w-7xl px-4 py-3">
         {shouldShowError && (
           <div className="mb-2 flex items-center justify-between rounded border border-red-300 bg-red-100 p-2 text-sm text-red-700">
