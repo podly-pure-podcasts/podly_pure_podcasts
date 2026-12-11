@@ -42,6 +42,18 @@ sys.modules["whisper"] = whisper_mock
 sys.modules["torch"] = torch_mock
 
 
+@pytest.fixture(autouse=True)
+def isolate_writer_connections(monkeypatch):
+    """Keep unit-test writes in the fixture DB even if a live writer is running."""
+
+    def refuse_external_writer():
+        raise ConnectionError("Unit tests must use the local writer fallback")
+
+    monkeypatch.setattr("app.writer.client.make_client_manager", refuse_external_writer)
+    monkeypatch.setattr("app.writer.client.writer_client.manager", None)
+    monkeypatch.setattr("app.writer.client.writer_client.queue", None)
+
+
 @pytest.fixture
 def app() -> Generator[Flask, None, None]:
     """Create a Flask app for testing."""
