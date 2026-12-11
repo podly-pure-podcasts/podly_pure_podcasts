@@ -125,9 +125,13 @@ export default function WhisperSection() {
           <input
             className="input"
             type="text"
-            value={(pending?.whisper as { language?: string })?.language || 'en'}
+            value={(pending?.whisper as { language?: string })?.language ?? 'en'}
+            placeholder="Auto-detect"
             onChange={(e) => setField(['whisper', 'language'], e.target.value)}
           />
+          <p className="text-sm text-gray-500 mt-1">
+            Leave blank to detect the language automatically. A podcast's language setting overrides this default.
+          </p>
         </Field>
 
         <TestButton onClick={handleTestWhisper} label="Test connection" />

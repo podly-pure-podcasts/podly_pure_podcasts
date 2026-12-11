@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from groq import Groq
-from openai import OpenAI
+from groq import omit as GROQ_OMIT
+from openai import OpenAI, omit
 from openai.types.audio.transcription_segment import TranscriptionSegment
 from pydantic import BaseModel
 
@@ -202,7 +203,7 @@ class OpenAIWhisperTranscriber(Transcriber):
                 model=self.config.model,
                 file=f,
                 timestamp_granularities=["segment"],
-                language=language,
+                language=language or omit,
                 response_format="verbose_json",
             )
 
@@ -313,7 +314,7 @@ class GroqWhisperTranscriber(Transcriber):
                     file=Path(chunk_path),
                     model=self.config.model,
                     response_format="verbose_json",  # Ensure segments are included
-                    language=language,
+                    language=language or GROQ_OMIT,
                 )
             except Exception as exc:
                 self.logger.warning(

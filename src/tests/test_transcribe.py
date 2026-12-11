@@ -1,7 +1,8 @@
 import logging
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 from openai.types.audio.transcription_segment import TranscriptionSegment
 
@@ -115,3 +116,70 @@ def test_offset() -> None:
             end=45.800999999999995,
         )
     ]
+
+
+@pytest.mark.parametrize("provider", ["remote", "groq"])
+@pytest.mark.parametrize("language", ["", "en", "es"])
+def test_remote_language_is_optional_on_the_wire(
+    tmp_path: Any, provider: str, language: str
+) -> None:
+    from groq import Groq
+    from openai import OpenAI
+
+    from podcast_processor.transcribe import (
+        GroqWhisperTranscriber,
+        OpenAIWhisperTranscriber,
+    )
+    from shared.config import GroqWhisperConfig, RemoteWhisperConfig
+
+    sent: list[bytes] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        sent.append(request.read())
+        return httpx.Response(200, json={"text": "", "segments": []})
+
+    sdk = OpenAI if provider == "remote" else Groq
+    client = sdk(
+        api_key="test-only",
+        http_client=httpx.Client(transport=httpx.MockTransport(respond)),
+    )
+    with patch(f"podcast_processor.transcribe.{sdk.__name__}", return_value=client):
+        if provider == "remote":
+            transcriber: Any = OpenAIWhisperTranscriber(
+                logging.getLogger(__name__),
+                RemoteWhisperConfig(api_key="test-only", language=language),
+            )
+        else:
+            transcriber = GroqWhisperTranscriber(
+                logging.getLogger(__name__),
+                GroqWhisperConfig(api_key="test-only", language=language),
+            )
+    chunk = tmp_path / "chunk.mp3"
+    chunk.write_bytes(b"fake audio; no real provider is used")
+    try:
+        transcriber.get_segments_for_chunk(str(chunk), language=language)
+        assert len(sent) == 1
+        if language:
+            assert b'name="language"' in sent[0]
+            assert f"\r\n\r\n{language}\r\n".encode() in sent[0]
+        else:
+            assert b'name="language"' not in sent[0]
+    finally:
+        client.close()
+
+
+def test_feed_language_overrides_auto_detect_global_default(
+    app: Any, test_config: Any
+) -> None:
+    from podcast_processor.transcribe import Transcriber
+    from podcast_processor.transcription_manager import TranscriptionManager
+    from shared.config import RemoteWhisperConfig
+
+    test_config.whisper = RemoteWhisperConfig(api_key="test-only", language="")
+    manager = TranscriptionManager(
+        logging.getLogger(__name__),
+        test_config,
+        transcriber=MagicMock(spec=Transcriber),
+    )
+    assert manager._effective_language(None) == ""
+    assert manager._effective_language("zh") == "zh"
