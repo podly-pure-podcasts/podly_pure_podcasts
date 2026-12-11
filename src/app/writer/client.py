@@ -155,6 +155,9 @@ class WriterClient:
             timeout = writer_reply_timeout_sec()
         reply_q: Queue[Any] | None = None
         if not self.queue:
+            if self._should_use_local_fallback():
+                result = self._local_execute(cmd)
+                return result if wait else None
             try:
                 self.connect()
             except Exception:
