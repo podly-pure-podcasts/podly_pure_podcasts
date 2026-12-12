@@ -10,10 +10,17 @@ from litellm.exceptions import InternalServerError
 from litellm.types.utils import Choices
 from pydantic import ValidationError
 from sqlalchemy import and_
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
 from app.models import Identification, ModelCall, Post, TranscriptSegment
 from app.writer.client import writer_client
+from podcast_processor.ad_prompt_context import (
+    SPONSOR_HISTORY_EPISODES,
+    AdLine,
+    build_prompt_context,
+    sponsor_names_from_ad_lines,
+)
 from podcast_processor.boundary_refiner import BoundaryRefiner
 from podcast_processor.cue_detector import CueDetector
 from podcast_processor.llm_concurrency_limiter import (
@@ -27,6 +34,7 @@ from podcast_processor.llm_model_call_utils import (
     extract_litellm_usage,
 )
 from podcast_processor.model_output import (
+    AdSegmentPrediction,
     AdSegmentPredictionList,
     clean_and_parse_model_output,
 )
@@ -38,6 +46,7 @@ from podcast_processor.token_rate_limiter import (
 from podcast_processor.transcribe import Segment
 from podcast_processor.word_boundary_refiner import WordBoundaryRefiner
 from shared import model_call_types
+from shared.ad_categories import resolve_promo_action
 from shared.config import Config, TestWhisperConfig
 from shared.llm_utils import (
     model_uses_max_completion_tokens,
@@ -89,6 +98,8 @@ class AdClassifier:
         self.model_call_query = model_call_query or ModelCall.query
         self.identification_query = identification_query or Identification.query
         self.db_session = db_session or db.session
+        self._prompt_context: dict[str, str] = {}
+        self._prompt_context_post_id: int | None = None
         # ModelCall ids of chunks in the current classify() run without a usable answer
         self._failed_model_call_ids: list[int] = []
 
@@ -711,8 +722,7 @@ class AdClassifier:
         ]
 
         return user_prompt_template.render(
-            podcast_title=post.title,
-            podcast_topic=post.description if post.description else "",
+            **self._prompt_context_for(post),
             transcript=transcript_excerpt_for_prompt(
                 segments=temp_pydantic_segments_for_prompt,
                 includes_start=includes_start,
@@ -849,17 +859,21 @@ class AdClassifier:
         to_insert: list[dict[str, Any]] = []
         matched_segments: list[TranscriptSegment] = []
         processed_segment_ids: set[int] = set()
-        content_type = prediction_list.content_type
+        feed = self._feed_for_post_id(model_call.post_id)
 
         for pred in prediction_list.ad_segments:
-            adjusted_confidence = self._adjust_confidence(
-                base_confidence=pred.confidence,
-                content_type=content_type,
-            )
-
-            if adjusted_confidence < self.config.output.min_confidence:
+            if pred.confidence < self.config.output.min_confidence:
                 self.logger.info(
                     f"Ad prediction offset {pred.segment_offset:.2f} for post {model_call.post_id} ignored due to low confidence: {pred.confidence:.2f} (min: {self.config.output.min_confidence})"
+                )
+                continue
+
+            if self._promo_action(pred, feed) == "keep":
+                self.logger.info(
+                    "Ad prediction offset %.2f for post %s kept: %s is set to keep.",
+                    pred.segment_offset,
+                    model_call.post_id,
+                    pred.category,
                 )
                 continue
 
@@ -893,7 +907,7 @@ class AdClassifier:
                     "transcript_segment_id": matched_segment.id,
                     "model_call_id": model_call.id,
                     "label": "ad",
-                    "confidence": adjusted_confidence,
+                    "confidence": pred.confidence,
                 }
             )
 
@@ -903,7 +917,7 @@ class AdClassifier:
                 model_call=model_call,
                 processed_segment_ids=processed_segment_ids,
                 matched_segments=matched_segments,
-                base_confidence=adjusted_confidence,
+                base_confidence=pred.confidence,
                 to_insert=to_insert,
             )
 
@@ -923,18 +937,82 @@ class AdClassifier:
         inserted = int((res.data or {}).get("inserted") or 0)
         return inserted, matched_segments
 
-    def _adjust_confidence(
-        self, *, base_confidence: float, content_type: str | None
-    ) -> float:
-        """Demote confidence for self-promo/educational contexts."""
-        if not content_type:
-            return base_confidence
+    def _feed_for_post_id(self, post_id: int) -> Any:
+        post = self.db_session.get(Post, post_id)
+        return post.feed if post is not None else None
 
-        if content_type in {"educational/self_promo", "technical_discussion"}:
-            return max(0.0, base_confidence - 0.25)
-        if content_type == "transition":
-            return max(0.0, base_confidence - 0.1)
-        return base_confidence
+    def _promo_action(self, pred: AdSegmentPrediction, feed: Any) -> str:
+        """Per-feed override wins when set; otherwise the global setting."""
+        if pred.category == "self_promo":
+            override = getattr(feed, "self_promo_action", None)
+            default = self.config.self_promo_action
+        else:
+            override = getattr(feed, "cross_promo_action", None)
+            default = self.config.cross_promo_action
+        return resolve_promo_action(
+            pred.category, feed_override=override, global_default=default
+        )
+
+    def _prompt_context_for(self, post: Post) -> dict[str, str]:
+        if self._prompt_context_post_id != post.id:
+            self._prompt_context = self._build_prompt_context(post)
+            self._prompt_context_post_id = post.id
+        return self._prompt_context
+
+    def _build_prompt_context(self, post: Post) -> dict[str, str]:
+        feed = getattr(post, "feed", None)
+        return build_prompt_context(
+            feed_title=getattr(feed, "title", None),
+            feed_description=getattr(feed, "description", None),
+            episode_title=post.title,
+            episode_description=post.description,
+            known_sponsors=self._recent_feed_sponsors(post, feed),
+            feed_hint=getattr(feed, "ad_detection_hint", None),
+        )
+
+    def _recent_feed_sponsors(self, post: Post, feed: Any) -> list[str]:
+        """Sponsors in the ad segments of the feed's latest processed episodes."""
+        if feed is None or getattr(feed, "id", None) is None:
+            return []
+        try:
+            recent = self.db_session.query(Post.id).filter(
+                Post.feed_id == feed.id,
+                Post.id != post.id,
+                Post.processed_audio_path.isnot(None),
+            )
+            if post.release_date is not None:
+                recent = recent.filter(Post.release_date < post.release_date)
+            post_ids = [
+                row[0]
+                for row in recent.order_by(Post.release_date.desc())
+                .limit(SPONSOR_HISTORY_EPISODES)
+                .all()
+            ]
+            if not post_ids:
+                return []
+            rows = (
+                self.db_session.query(TranscriptSegment.post_id, TranscriptSegment.text)
+                .join(
+                    Identification,
+                    Identification.transcript_segment_id == TranscriptSegment.id,
+                )
+                .filter(
+                    Identification.label == "ad",
+                    TranscriptSegment.post_id.in_(post_ids),
+                )
+                .all()
+            )
+        except SQLAlchemyError:
+            self.logger.warning(
+                "Failed to load recent sponsors for post %s", post.id, exc_info=True
+            )
+            return []
+        return sponsor_names_from_ad_lines(
+            [AdLine(post_id=pid, feed_id=feed.id, text=text) for pid, text in rows],
+            feed_title=feed.title,
+            feed_author=feed.author,
+            feed_rss_url=feed.rss_url,
+        )
 
     def _maybe_add_preroll_context(
         self,

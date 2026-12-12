@@ -16,7 +16,12 @@ export interface Feed {
   auto_whitelist_new_episodes_override?: boolean | null;
   episode_title_exclude_strings?: string | null;
   language?: string | null;
+  self_promo_action?: PromoAction | null;
+  cross_promo_action?: PromoAction | null;
+  ad_detection_hint?: string | null;
 }
+
+export type PromoAction = 'cut' | 'keep';
 
 export interface FeedSettingsUpdate {
   ad_detection_strategy?: 'llm' | 'chapter' | 'chapter_insert';
@@ -25,6 +30,9 @@ export interface FeedSettingsUpdate {
   auto_whitelist_new_episodes_override?: boolean | null;
   episode_title_exclude_strings?: string | null;
   language?: string | null;
+  self_promo_action?: PromoAction | null;
+  cross_promo_action?: PromoAction | null;
+  ad_detection_hint?: string | null;
 }
 
 export interface Episode {
@@ -129,6 +137,8 @@ export interface LLMConfig {
   enable_boundary_refinement: boolean;
   enable_word_level_boundary_refinder?: boolean;
   enable_llm_chapter_fallback_tagging?: boolean;
+  self_promo_action?: PromoAction;
+  cross_promo_action?: PromoAction;
   llm_service_tier?: 'default' | 'flex' | 'priority' | 'auto';
 }
 

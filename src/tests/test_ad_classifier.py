@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import MagicMock, patch
@@ -10,7 +11,7 @@ from litellm.exceptions import InternalServerError
 from litellm.types.utils import Choices
 
 from app.extensions import db
-from app.models import ModelCall, Post, TranscriptSegment
+from app.models import Feed, Identification, ModelCall, Post, TranscriptSegment
 from app.writer.client import writer_client
 from podcast_processor.ad_classifier import (
     AdClassifier,
@@ -870,3 +871,191 @@ def test_build_chunk_payload_trims_for_token_limit(
     assert len(chunk_segments) >= consumed
     assert mock_validator.call_count == 2
     assert user_prompt
+
+
+def _promo_test_segments() -> list[TranscriptSegment]:
+    return [
+        TranscriptSegment(
+            id=seg_id,
+            post_id=1,
+            sequence_num=seg_id - 1,
+            start_time=float((seg_id - 1) * 10),
+            end_time=float(seg_id * 10),
+            text=f"Segment {seg_id}",
+        )
+        for seg_id in (1, 2, 3)
+    ]
+
+
+def _inserted_rows(
+    classifier: AdClassifier,
+    predictions: list[AdSegmentPrediction],
+    feed: SimpleNamespace | None,
+    segments: list[TranscriptSegment],
+) -> list[dict]:
+    cast(MagicMock, classifier.db_session).get.return_value = SimpleNamespace(feed=feed)
+    model_call = ModelCall(
+        id=7,
+        post_id=1,
+        model_name=classifier.config.llm_model,
+        prompt="prompt",
+        first_segment_sequence_num=0,
+        last_segment_sequence_num=len(segments) - 1,
+    )
+    with (
+        patch("podcast_processor.ad_classifier.writer_client") as writer,
+        patch.object(classifier, "_maybe_add_preroll_context", return_value=0),
+        patch.object(classifier, "_segment_has_ad_identification", return_value=False),
+    ):
+        writer.action.return_value = SimpleNamespace(
+            success=True, data={"inserted": len(predictions)}
+        )
+        classifier._create_identifications(
+            prediction_list=AdSegmentPredictionList(ad_segments=predictions),
+            current_chunk_db_segments=segments,
+            model_call=model_call,
+        )
+    if not writer.action.called:
+        return []
+    return writer.action.call_args.args[1]["identifications"]
+
+
+def _one_of_each_category() -> list[AdSegmentPrediction]:
+    return [
+        AdSegmentPrediction(segment_offset=0.0, confidence=0.95, category="sponsor"),
+        AdSegmentPrediction(
+            segment_offset=10.0, confidence=0.95, category="cross_promo"
+        ),
+        AdSegmentPrediction(
+            segment_offset=20.0, confidence=0.95, category="self_promo"
+        ),
+    ]
+
+
+def test_create_identifications_applies_global_promo_actions(
+    test_classifier_with_mocks: AdClassifier,
+) -> None:
+    classifier = test_classifier_with_mocks
+    classifier.config.self_promo_action = "keep"
+    classifier.config.cross_promo_action = "cut"
+
+    rows = _inserted_rows(
+        classifier, _one_of_each_category(), None, _promo_test_segments()
+    )
+
+    assert [row["transcript_segment_id"] for row in rows] == [1, 2]
+
+
+def test_create_identifications_feed_promo_override_wins(
+    test_classifier_with_mocks: AdClassifier,
+) -> None:
+    classifier = test_classifier_with_mocks
+    classifier.config.self_promo_action = "keep"
+    classifier.config.cross_promo_action = "cut"
+    feed = SimpleNamespace(self_promo_action="cut", cross_promo_action="keep")
+
+    rows = _inserted_rows(
+        classifier, _one_of_each_category(), feed, _promo_test_segments()
+    )
+
+    assert [row["transcript_segment_id"] for row in rows] == [1, 3]
+
+
+def test_create_identifications_does_not_demote_by_excerpt_label(
+    test_classifier_with_mocks: AdClassifier,
+) -> None:
+    classifier = test_classifier_with_mocks
+    classifier.config.output.min_confidence = 0.8
+    predictions = AdSegmentPredictionList.model_validate(
+        {
+            "ad_segments": [{"segment_offset": 0.0, "confidence": 0.98}],
+            "content_type": "technical_discussion",
+        }
+    ).ad_segments
+
+    rows = _inserted_rows(classifier, predictions, None, _promo_test_segments()[:1])
+
+    assert rows[0]["confidence"] == 0.98
+
+
+def test_generate_user_prompt_includes_feed_context_and_recent_sponsors(
+    test_config: Config,
+    app: Flask,
+) -> None:
+    with app.app_context():
+        classifier = AdClassifier(config=test_config, db_session=db.session)
+        feed = Feed(
+            title="Example Show",
+            description="<p>A show about <b>examples</b>.</p>",
+            rss_url="https://example.com/feed.xml",
+            ad_detection_hint="Hosts read Patreon credits at the end.",
+        )
+        db.session.add(feed)
+        db.session.commit()
+
+        earlier = []
+        for index in range(2):
+            post = Post(
+                feed_id=feed.id,
+                guid=f"earlier-{index}",
+                title=f"Earlier {index}",
+                download_url=f"https://example.com/{index}.mp3",
+                processed_audio_path=f"/srv/{index}.mp3",
+                release_date=datetime(2026, 1, index + 1, tzinfo=UTC),
+            )
+            db.session.add(post)
+            earlier.append(post)
+        current = Post(
+            feed_id=feed.id,
+            guid="current",
+            title="Current Episode",
+            description="<p>Sponsors:</p><p>Squarespace</p>",
+            download_url="https://example.com/current.mp3",
+            release_date=datetime(2026, 2, 1, tzinfo=UTC),
+        )
+        db.session.add(current)
+        db.session.commit()
+
+        for post in earlier:
+            call = ModelCall(
+                post_id=post.id,
+                model_name="m",
+                prompt="p",
+                first_segment_sequence_num=0,
+                last_segment_sequence_num=0,
+                status="success",
+            )
+            segment = TranscriptSegment(
+                post_id=post.id,
+                sequence_num=0,
+                start_time=0.0,
+                end_time=5.0,
+                text="Try Squarespace today at squarespace.com/example.",
+            )
+            db.session.add_all([call, segment])
+            db.session.commit()
+            db.session.add(
+                Identification(
+                    transcript_segment_id=segment.id,
+                    model_call_id=call.id,
+                    confidence=0.95,
+                    label="ad",
+                )
+            )
+        db.session.commit()
+
+        user_prompt = classifier._generate_user_prompt(
+            current_chunk_db_segments=[],
+            post=current,
+            user_prompt_template=Template(
+                "{{ feed_title }}|{{ feed_description }}|{{ episode_title }}|"
+                "{{ episode_notes }}|{{ known_sponsors }}|{{ feed_hint }}"
+            ),
+            includes_start=False,
+            includes_end=False,
+        )
+
+    assert user_prompt == (
+        "Example Show|A show about examples .|Current Episode|"
+        "Sponsors | Squarespace|Squarespace|Hosts read Patreon credits at the end."
+    )

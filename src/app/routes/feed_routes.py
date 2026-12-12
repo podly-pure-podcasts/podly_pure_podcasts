@@ -60,6 +60,7 @@ from app.routes.feed_utils import (
 )
 from app.whisper_languages import normalize_whisper_language, whisper_language_error
 from app.writer.client import writer_client
+from shared.ad_categories import FEED_HINT_MAX_CHARS, PROMO_ACTIONS
 
 from .auth_routes import _require_authenticated_user as _auth_get_user
 
@@ -117,6 +118,45 @@ def _parse_title_exclude_update(
     return normalize_title_exclude_strings(value), None
 
 
+def _apply_ad_detection_updates(
+    payload: dict[str, Any],
+    updates: dict[str, Any],
+) -> ResponseReturnValue | None:
+    for field_name in ("self_promo_action", "cross_promo_action"):
+        if field_name in payload:
+            action = payload[field_name]
+            if action is not None and action not in PROMO_ACTIONS:
+                return (
+                    jsonify({"error": f"{field_name} must be 'cut', 'keep' or null"}),
+                    400,
+                )
+            updates[field_name] = action
+
+    if "ad_detection_hint" in payload:
+        hint = payload["ad_detection_hint"]
+        if hint is not None and not isinstance(hint, str):
+            return (
+                jsonify({"error": "ad_detection_hint must be a string or null"}),
+                400,
+            )
+        hint = (hint or "").strip()
+        if len(hint) > FEED_HINT_MAX_CHARS:
+            return (
+                jsonify(
+                    {
+                        "error": (
+                            "ad_detection_hint must be at most "
+                            f"{FEED_HINT_MAX_CHARS} characters"
+                        )
+                    }
+                ),
+                400,
+            )
+        updates["ad_detection_hint"] = hint or None
+
+    return None
+
+
 def _build_feed_settings_updates(  # noqa: PLR0912
     feed: Feed,
     payload: dict[str, Any],
@@ -170,6 +210,10 @@ def _build_feed_settings_updates(  # noqa: PLR0912
         return None, error_response
     if exclude_strings is not _MISSING:
         updates["episode_title_exclude_strings"] = exclude_strings
+
+    promo_error = _apply_ad_detection_updates(payload, updates)
+    if promo_error is not None:
+        return None, promo_error
 
     auto_whitelist_override, error_response = _parse_optional_feed_bool(
         payload,
@@ -1112,6 +1156,9 @@ def _serialize_feed(
         "auto_whitelist_new_episodes_override": getattr(
             feed, "auto_whitelist_new_episodes_override", None
         ),
+        "self_promo_action": getattr(feed, "self_promo_action", None),
+        "cross_promo_action": getattr(feed, "cross_promo_action", None),
+        "ad_detection_hint": getattr(feed, "ad_detection_hint", None),
         "episode_title_exclude_strings": getattr(
             feed, "episode_title_exclude_strings", None
         ),

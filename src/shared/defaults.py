@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Final
+
 # Centralized default values for application configuration.
 # Single source of truth for defaults across runtime, DB models, and Pydantic config.
 
@@ -15,6 +17,8 @@ LLM_MAX_INPUT_TOKENS_PER_MINUTE: int | None = None
 ENABLE_BOUNDARY_REFINEMENT = True
 ENABLE_WORD_LEVEL_BOUNDARY_REFINDER = False
 ENABLE_LLM_CHAPTER_FALLBACK_TAGGING = False
+SELF_PROMO_ACTION: Final = "keep"
+CROSS_PROMO_ACTION: Final = "cut"
 # litellm `service_tier` kwarg forwarded to providers that support it
 # (currently OpenAI and Google Gemini). "flex" trades latency for ~50% lower
 # cost and surfaces 429/503 under load; "priority" trades cost for speed;
