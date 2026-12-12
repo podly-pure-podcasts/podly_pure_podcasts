@@ -1269,6 +1269,8 @@ export default function FeedDetail({ feed, onClose, onFeedDeleted, slidesIn = fa
         llmChapterFallbackGlobalDefault={
           configResponse?.config?.llm?.enable_llm_chapter_fallback_tagging
         }
+        selfPromoGlobalDefault={configResponse?.config?.llm?.self_promo_action}
+        crossPromoGlobalDefault={configResponse?.config?.llm?.cross_promo_action}
         episodeDescriptionView={episodeDescriptionView}
         onEpisodeDescriptionViewChange={handleEpisodeDescriptionViewChange}
       />

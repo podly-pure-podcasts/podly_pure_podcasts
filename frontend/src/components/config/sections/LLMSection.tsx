@@ -2,7 +2,7 @@ import { toast } from 'react-hot-toast';
 import { configApi } from '../../../services/api';
 import { useConfigContext } from '../ConfigContext';
 import { Section, Field, ToggleField, SaveButton, TestButton } from '../shared';
-import type { LLMConfig } from '../../../types';
+import type { LLMConfig, PromoAction } from '../../../types';
 
 const LLM_MODEL_ALIASES: string[] = [
   'openai/gpt-4',
@@ -126,6 +126,32 @@ export default function LLMSection() {
             checked={!!pending?.llm?.enable_word_level_boundary_refinder}
             onChange={(checked) => setField(['llm', 'enable_word_level_boundary_refinder'], checked)}
           />
+          <Field
+            label="Promos for other shows"
+            hint="Trailers and promos for any other podcast, including a show's hosts' other shows. Can be overridden per podcast in feed settings."
+          >
+            <select
+              className="input"
+              value={pending?.llm?.cross_promo_action ?? 'cut'}
+              onChange={(e) => setField(['llm', 'cross_promo_action'], e.target.value as PromoAction)}
+            >
+              <option value="cut">Cut</option>
+              <option value="keep">Keep</option>
+            </select>
+          </Field>
+          <Field
+            label="A show's own promotion"
+            hint="Patreon and membership plugs, merch, tour dates and end credits. Paid sponsor reads are always cut. Can be overridden per podcast in feed settings."
+          >
+            <select
+              className="input"
+              value={pending?.llm?.self_promo_action ?? 'keep'}
+              onChange={(e) => setField(['llm', 'self_promo_action'], e.target.value as PromoAction)}
+            >
+              <option value="keep">Keep</option>
+              <option value="cut">Cut</option>
+            </select>
+          </Field>
         </div>
       </Section>
 

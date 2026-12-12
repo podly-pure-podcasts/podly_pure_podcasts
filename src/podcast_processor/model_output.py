@@ -1,9 +1,11 @@
 import json
 import logging
 import re
-from typing import Literal
+from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
+
+from shared.ad_categories import AdCategory, normalize_category
 
 logger = logging.getLogger(__name__)
 
@@ -11,20 +13,16 @@ logger = logging.getLogger(__name__)
 class AdSegmentPrediction(BaseModel):
     segment_offset: float
     confidence: float
+    category: AdCategory = "sponsor"
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def _known_category(cls, value: Any) -> AdCategory:
+        return normalize_category(value)
 
 
 class AdSegmentPredictionList(BaseModel):
     ad_segments: list[AdSegmentPrediction]
-    content_type: (
-        Literal[
-            "technical_discussion",
-            "educational/self_promo",
-            "promotional_external",
-            "transition",
-        ]
-        | None
-    ) = None
-    confidence: float | None = None
 
 
 def _attempt_json_repair(json_str: str) -> str:

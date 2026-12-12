@@ -122,6 +122,20 @@ class Config(BaseModel):
             "generate fallback chapter tags from description/transcript."
         ),
     )
+    self_promo_action: Literal["cut", "keep"] = Field(
+        default=DEFAULTS.SELF_PROMO_ACTION,
+        description=(
+            "Whether the show's own promotion (its Patreon, merch, tour dates, "
+            "credits) is cut. Per-feed override available in feed settings."
+        ),
+    )
+    cross_promo_action: Literal["cut", "keep"] = Field(
+        default=DEFAULTS.CROSS_PROMO_ACTION,
+        description=(
+            "Whether promos and trailers for other shows are cut. Per-feed "
+            "override available in feed settings."
+        ),
+    )
     developer_mode: bool = Field(
         default=False,
         description="Enable developer mode features like test feeds",

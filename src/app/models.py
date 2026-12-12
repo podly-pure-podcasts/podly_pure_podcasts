@@ -49,6 +49,11 @@ class Feed(db.Model):  # type: ignore[name-defined, misc]
     chapter_filter_strings = db.Column(db.Text, nullable=True)
     # Per-feed override for LLM chapter fallback tagging, null = use global config
     enable_llm_chapter_fallback_tagging = db.Column(db.Boolean, nullable=True)
+    # 'cut' or 'keep'; NULL inherits the global LLMSettings value.
+    self_promo_action = db.Column(db.Text, nullable=True)
+    cross_promo_action = db.Column(db.Text, nullable=True)
+    # Free-text notes about the show, added to the ad-detection prompt.
+    ad_detection_hint = db.Column(db.Text, nullable=True)
     auto_whitelist_new_episodes_override = db.Column(db.Boolean, nullable=True)
     # Comma-separated, case-insensitive title phrases (``*`` wildcards allowed; see
     # app.episode_filters). Matching new episodes are never auto-whitelisted and are
@@ -463,6 +468,18 @@ class LLMSettings(db.Model):  # type: ignore[name-defined, misc]
         db.Boolean,
         nullable=False,
         default=DEFAULTS.ENABLE_LLM_CHAPTER_FALLBACK_TAGGING,
+    )
+    self_promo_action = db.Column(
+        db.Text,
+        nullable=False,
+        default=DEFAULTS.SELF_PROMO_ACTION,
+        server_default=DEFAULTS.SELF_PROMO_ACTION,
+    )
+    cross_promo_action = db.Column(
+        db.Text,
+        nullable=False,
+        default=DEFAULTS.CROSS_PROMO_ACTION,
+        server_default=DEFAULTS.CROSS_PROMO_ACTION,
     )
     llm_service_tier = db.Column(
         db.Text,

@@ -1,4 +1,11 @@
-You are analyzing "{{podcast_title}}", a podcast about {{podcast_topic}}.
-Return only the JSON contract described in the system prompt using the transcript excerpt below.
-
+Podcast: "{{feed_title}}"{% if feed_description %}. {{feed_description}}{% endif %}
+Episode: "{{episode_title}}"
+{% if episode_notes %}
+Ad-related lines from this episode's show notes. They often name the sponsors read in this episode: {{episode_notes}}
+{% endif %}{% if known_sponsors %}
+Sponsors heard on recent episodes of this show: {{known_sponsors}}. A sponsor's name alone does not make a line an ad; the rules still decide.
+{% endif %}{% if feed_hint %}
+Notes about this show from its listener:
+{{feed_hint}}
+{% endif %}
 {{transcript}}

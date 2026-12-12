@@ -4,7 +4,7 @@ import { feedsApi } from '../services/api';
 import { WHISPER_LANGUAGES } from '../constants/whisperLanguages';
 import ModalShell from './ModalShell';
 import { CloseIcon } from './icons';
-import type { Feed, FeedSettingsUpdate } from '../types';
+import type { Feed, FeedSettingsUpdate, PromoAction } from '../types';
 
 interface FeedSettingsModalProps {
   feed: Feed;
@@ -12,11 +12,22 @@ interface FeedSettingsModalProps {
   onClose: () => void;
   autoWhitelistGlobalDefault?: boolean;
   llmChapterFallbackGlobalDefault?: boolean;
+  selfPromoGlobalDefault?: PromoAction;
+  crossPromoGlobalDefault?: PromoAction;
   episodeDescriptionView?: 'source' | 'podly';
   onEpisodeDescriptionViewChange?: (view: 'source' | 'podly') => void;
 }
 
 const DEFAULT_FILTER_STRINGS = 'sponsor,advertisement,ad break,promo,brought to you by';
+const AD_DETECTION_HINT_MAX_CHARS = 500;
+
+type PromoOverride = 'inherit' | PromoAction;
+
+const promoOverride = (value: PromoAction | null | undefined): PromoOverride =>
+  value ?? 'inherit';
+
+const promoDefaultLabel = (value: PromoAction | undefined) =>
+  value === undefined ? 'Unknown' : value === 'cut' ? 'Cut' : 'Keep';
 
 export default function FeedSettingsModal({
   feed,
@@ -24,6 +35,8 @@ export default function FeedSettingsModal({
   onClose,
   autoWhitelistGlobalDefault,
   llmChapterFallbackGlobalDefault,
+  selfPromoGlobalDefault,
+  crossPromoGlobalDefault,
   episodeDescriptionView = 'source',
   onEpisodeDescriptionViewChange,
 }: FeedSettingsModalProps) {
@@ -55,6 +68,13 @@ export default function FeedSettingsModal({
     feed.episode_title_exclude_strings ?? ''
   );
   const [languageOverride, setLanguageOverride] = useState(feed.language ?? '');
+  const [selfPromoOverride, setSelfPromoOverride] = useState<PromoOverride>(
+    promoOverride(feed.self_promo_action)
+  );
+  const [crossPromoOverride, setCrossPromoOverride] = useState<PromoOverride>(
+    promoOverride(feed.cross_promo_action)
+  );
+  const [adDetectionHint, setAdDetectionHint] = useState(feed.ad_detection_hint ?? '');
 
   useEffect(() => {
     setStrategy(feed.ad_detection_strategy || 'llm');
@@ -75,6 +95,9 @@ export default function FeedSettingsModal({
     );
     setTitleExcludeStrings(feed.episode_title_exclude_strings ?? '');
     setLanguageOverride(feed.language ?? '');
+    setSelfPromoOverride(promoOverride(feed.self_promo_action));
+    setCrossPromoOverride(promoOverride(feed.cross_promo_action));
+    setAdDetectionHint(feed.ad_detection_hint ?? '');
   }, [feed, llmChapterFallbackGlobalDefault]);
 
   const updateMutation = useMutation({
@@ -135,6 +158,20 @@ export default function FeedSettingsModal({
 
     if (languageOverride !== currentLanguageOverride) {
       settings.language = languageOverride === '' ? null : languageOverride;
+    }
+
+    if (selfPromoOverride !== promoOverride(feed.self_promo_action)) {
+      settings.self_promo_action =
+        selfPromoOverride === 'inherit' ? null : selfPromoOverride;
+    }
+
+    if (crossPromoOverride !== promoOverride(feed.cross_promo_action)) {
+      settings.cross_promo_action =
+        crossPromoOverride === 'inherit' ? null : crossPromoOverride;
+    }
+
+    if (adDetectionHint.trim() !== (feed.ad_detection_hint ?? '')) {
+      settings.ad_detection_hint = adDetectionHint.trim() || null;
     }
 
     if (Object.keys(settings).length === 0) {
@@ -226,6 +263,81 @@ export default function FeedSettingsModal({
               </div>
             )}
           </div>
+
+          {strategy === 'llm' && (
+            <div className="space-y-4">
+              <div>
+                <label
+                  htmlFor="feed-cross-promo-action"
+                  className="block text-sm font-medium text-gray-700 mb-2"
+                >
+                  Promos for other shows
+                </label>
+                <select
+                  id="feed-cross-promo-action"
+                  value={crossPromoOverride}
+                  onChange={(e) => setCrossPromoOverride(e.target.value as PromoOverride)}
+                  className="w-full rounded-lg border border-gray-300 bg-surface px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                >
+                  <option value="inherit">
+                    Use global setting ({promoDefaultLabel(crossPromoGlobalDefault)})
+                  </option>
+                  <option value="cut">Cut</option>
+                  <option value="keep">Keep</option>
+                </select>
+                <p className="text-xs text-gray-500 mt-1">
+                  Trailers and promos for any other podcast, including the hosts' other shows.
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="feed-self-promo-action"
+                  className="block text-sm font-medium text-gray-700 mb-2"
+                >
+                  The show's own promotion
+                </label>
+                <select
+                  id="feed-self-promo-action"
+                  value={selfPromoOverride}
+                  onChange={(e) => setSelfPromoOverride(e.target.value as PromoOverride)}
+                  className="w-full rounded-lg border border-gray-300 bg-surface px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                >
+                  <option value="inherit">
+                    Use global setting ({promoDefaultLabel(selfPromoGlobalDefault)})
+                  </option>
+                  <option value="cut">Cut</option>
+                  <option value="keep">Keep</option>
+                </select>
+                <p className="text-xs text-gray-500 mt-1">
+                  Patreon and membership plugs, merch, tour dates and end credits.
+                  Paid sponsor reads are always cut.
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="feed-ad-detection-hint"
+                  className="block text-sm font-medium text-gray-700 mb-2"
+                >
+                  Notes for ad detection
+                </label>
+                <textarea
+                  id="feed-ad-detection-hint"
+                  value={adDetectionHint}
+                  onChange={(e) => setAdDetectionHint(e.target.value)}
+                  maxLength={AD_DETECTION_HINT_MAX_CHARS}
+                  rows={3}
+                  placeholder="e.g. The hosts review gadgets they buy themselves; product talk is not an ad."
+                  className="w-full rounded-lg border border-gray-300 bg-surface px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  Added to the ad detection prompt for this show.{' '}
+                  {adDetectionHint.length}/{AD_DETECTION_HINT_MAX_CHARS}
+                </p>
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">

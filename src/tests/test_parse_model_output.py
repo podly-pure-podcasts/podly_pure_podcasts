@@ -48,15 +48,47 @@ def test_clean_parse_output_malformed() -> None:
         clean_and_parse_model_output(model_outupt)
 
 
-def test_clean_parse_output_with_content_type() -> None:
+def test_clean_parse_output_reads_categories() -> None:
     model_output = """
-{"ad_segments": [{"segment_offset": 12.0, "confidence": 0.86}], "content_type": "promotional_external", "confidence": 0.91}
+{"ad_segments": [
+    {"segment_offset": 12.0, "confidence": 0.86, "category": "cross_promo"},
+    {"segment_offset": 15.0, "confidence": 0.9, "category": "self_promo"},
+    {"segment_offset": 18.0, "confidence": 0.95, "category": "sponsor"}
+]}
+"""
+
+    result = clean_and_parse_model_output(model_output)
+
+    assert [p.category for p in result.ad_segments] == [
+        "cross_promo",
+        "self_promo",
+        "sponsor",
+    ]
+
+
+def test_clean_parse_output_treats_missing_or_unknown_category_as_sponsor() -> None:
+    model_output = (
+        '{"ad_segments": [{"segment_offset": 1.0, "confidence": 0.9},'
+        ' {"segment_offset": 2.0, "confidence": 0.9, "category": "promotional_external"},'
+        ' {"segment_offset": 3.0, "confidence": 0.9, "category": "Self-Promo"}]}'
+    )
+
+    result = clean_and_parse_model_output(model_output)
+
+    assert [p.category for p in result.ad_segments] == [
+        "sponsor",
+        "sponsor",
+        "self_promo",
+    ]
+
+
+def test_clean_parse_output_ignores_excerpt_level_keys() -> None:
+    model_output = """
+{"ad_segments": [{"segment_offset": 12.0, "confidence": 0.86}], "content_type": "technical_discussion", "confidence": 0.45}
 """
 
     assert clean_and_parse_model_output(model_output) == AdSegmentPredictionList(
         ad_segments=[AdSegmentPrediction(segment_offset=12.0, confidence=0.86)],
-        content_type="promotional_external",
-        confidence=0.91,
     )
 
 
@@ -81,12 +113,17 @@ def test_clean_parse_output_truncated_multiple_segments() -> None:
     )
 
 
-def test_clean_parse_output_truncated_with_content_type() -> None:
-    """Test parsing truncated JSON that includes content_type but is missing final }."""
-    model_output = '{"ad_segments":[{"segment_offset":12.0,"confidence":0.86}],"content_type":"promotional_external","confidence":0.92'
+def test_clean_parse_output_truncated_with_category() -> None:
+    """Test parsing truncated JSON whose last segment has a category but no closing ]}."""
+    model_output = (
+        '{"ad_segments":[{"segment_offset":12.0,"confidence":0.86,'
+        '"category":"cross_promo"}'
+    )
     result = clean_and_parse_model_output(model_output)
     assert result == AdSegmentPredictionList(
-        ad_segments=[AdSegmentPrediction(segment_offset=12.0, confidence=0.86)],
-        content_type="promotional_external",
-        confidence=0.92,
+        ad_segments=[
+            AdSegmentPrediction(
+                segment_offset=12.0, confidence=0.86, category="cross_promo"
+            )
+        ],
     )

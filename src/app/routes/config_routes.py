@@ -143,6 +143,8 @@ def _hydrate_llm_config(data: dict[str, Any]) -> None:
         "enable_llm_chapter_fallback_tagging",
         llm.get("enable_llm_chapter_fallback_tagging"),
     )
+    for promo_key in ("self_promo_action", "cross_promo_action"):
+        llm[promo_key] = getattr(runtime_config, promo_key, llm.get(promo_key))
     llm["llm_service_tier"] = getattr(
         runtime_config,
         "llm_service_tier",
