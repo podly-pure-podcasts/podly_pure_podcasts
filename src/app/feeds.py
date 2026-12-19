@@ -12,6 +12,8 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import feedparser
 import PyRSS2Gen
+import requests
+from feedparser.http import ACCEPT_HEADER as FEED_ACCEPT_HEADER
 from flask import current_app, g, request
 
 from app.episode_filters import is_title_excluded
@@ -24,6 +26,10 @@ from podcast_processor.audio import get_audio_duration_ms
 from podcast_processor.podcast_downloader import find_audio_link
 
 logger = logging.getLogger("global_logger")
+
+# (connect, read) seconds for downloading an RSS feed. The read timeout applies
+# to each wait for data, so a server that stops sending fails after 60 s.
+FEED_FETCH_TIMEOUT_SEC = (10, 60)
 
 _FORWARDED_PROTO_RE = re.compile(
     r"(?:^|[;,])\s*proto=(\"?)(https?|[A-Za-z]+)\1", re.IGNORECASE
@@ -352,9 +358,49 @@ def _get_base_url() -> str:
     return "http://localhost:5001"
 
 
+def _download_feed(url: str) -> feedparser.FeedParserDict:
+    """Download and parse a feed with a network timeout.
+
+    ``feedparser.parse(url)`` fetches through urllib with no timeout, so a server
+    that stops responding blocks the caller forever. In the scheduled refresh job
+    that stalls every later run ("maximum number of running instances reached")
+    until a restart. Fetch with requests instead and let feedparser parse the
+    bytes, keeping what feedparser fills in when it fetches the URL itself: the
+    final URL after redirects (``href``), ``status`` and the response headers.
+    """
+    try:
+        response = requests.get(
+            url,
+            timeout=FEED_FETCH_TIMEOUT_SEC,
+            headers={
+                "User-Agent": feedparser.USER_AGENT,
+                "Accept": FEED_ACCEPT_HEADER,
+            },
+        )
+    except requests.RequestException as e:
+        # Same shape feedparser returns when urllib cannot fetch the URL.
+        logger.warning("Failed to fetch feed from URL %s: %s", url, e)
+        return feedparser.FeedParserDict(
+            bozo=True,
+            bozo_exception=e,
+            entries=[],
+            feed=feedparser.FeedParserDict(),
+            headers={},
+        )
+
+    headers = {key.lower(): value for key, value in response.headers.items()}
+    # requests has already decoded any gzip/deflate body.
+    headers.pop("content-encoding", None)
+    headers.setdefault("content-location", response.url)
+    feed_data = feedparser.parse(response.content, response_headers=headers)
+    feed_data["href"] = response.url
+    feed_data["status"] = response.status_code
+    return feed_data
+
+
 def fetch_feed(url: str) -> feedparser.FeedParserDict:
     logger.info(f"Fetching feed from URL: {url}")
-    feed_data = feedparser.parse(url)
+    feed_data = _download_feed(url)
     for entry in feed_data.entries:
         entry.id = get_guid(entry)
     return feed_data

@@ -8,9 +8,11 @@ from unittest import mock
 import feedparser
 import PyRSS2Gen
 import pytest
+import requests
 
 from app.extensions import db
 from app.feeds import (
+    FEED_FETCH_TIMEOUT_SEC,
     _get_base_url,
     _should_auto_whitelist_new_posts,
     add_feed,
@@ -165,13 +167,65 @@ def mock_feed():
 
 
 @mock.patch("app.feeds.feedparser.parse")
-def test_fetch_feed(mock_parse, mock_feed_data):
+@mock.patch("app.feeds.requests.get")
+def test_fetch_feed(mock_get, mock_parse, mock_feed_data):
+    mock_get.return_value = mock.MagicMock(
+        content=b"<rss/>",
+        headers={"Content-Type": "application/rss+xml", "Content-Encoding": "gzip"},
+        url="https://cdn.example.com/feed.xml",
+        status_code=200,
+    )
     mock_parse.return_value = mock_feed_data
 
     result = fetch_feed("https://example.com/feed.xml")
 
     assert result == mock_feed_data
-    mock_parse.assert_called_once_with("https://example.com/feed.xml")
+    mock_get.assert_called_once()
+    assert mock_get.call_args.args == ("https://example.com/feed.xml",)
+    assert mock_get.call_args.kwargs["timeout"] == FEED_FETCH_TIMEOUT_SEC
+    mock_parse.assert_called_once_with(
+        b"<rss/>",
+        response_headers={
+            "content-type": "application/rss+xml",
+            "content-location": "https://cdn.example.com/feed.xml",
+        },
+    )
+    # The final URL after redirects, as feedparser reports when it fetches itself.
+    mock_feed_data.__setitem__.assert_any_call(
+        "href", "https://cdn.example.com/feed.xml"
+    )
+    mock_feed_data.__setitem__.assert_any_call("status", 200)
+
+
+def test_fetch_feed_parses_real_bytes():
+    rss = (
+        b'<?xml version="1.0"?><rss version="2.0"><channel><title>Show</title>'
+        b"<item><title>Ep 1</title><guid>ep-1</guid></item></channel></rss>"
+    )
+    response = mock.MagicMock(
+        content=rss,
+        headers={"Content-Type": "application/rss+xml"},
+        url="https://example.com/feed.xml",
+        status_code=200,
+    )
+    with mock.patch("app.feeds.requests.get", return_value=response):
+        result = fetch_feed("https://example.com/feed.xml")
+
+    assert result.feed.title == "Show"
+    assert result.href == "https://example.com/feed.xml"
+    assert result.status == 200
+    assert [entry.title for entry in result.entries] == ["Ep 1"]
+
+
+def test_fetch_feed_timeout_returns_bozo_instead_of_hanging():
+    timeout = requests.exceptions.ReadTimeout("read timed out")
+    with mock.patch("app.feeds.requests.get", side_effect=timeout):
+        result = fetch_feed("https://example.com/feed.xml")
+
+    assert result.bozo is True
+    assert result.bozo_exception is timeout
+    assert result.entries == []
+    assert "title" not in result.feed
 
 
 def test_refresh_feed(mock_db_session):
