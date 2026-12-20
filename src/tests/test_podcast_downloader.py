@@ -160,6 +160,33 @@ def test_download_episode_download_failed(mock_get, test_post, downloader, app):
         assert result is None
 
 
+@mock.patch("podcast_processor.podcast_downloader.requests.get")
+def test_download_episode_url_with_bare_query_flag(
+    mock_get, test_post, downloader, app
+):
+    """A query flag with no value (This American Life's "&nocache") is still a valid URL."""
+    audio_url = (
+        "https://dts.podtrac.com/redirect.mp3/npr.simplecastaudio.com/episodes/"
+        "abc/audio/128/default.mp3?awCollectionId=d308&awEpisodeId=2e73&nocache"
+    )
+    test_post.download_url = audio_url
+    with app.app_context():
+        mock_response = mock.MagicMock()
+        mock_response.status_code = 200
+        mock_response.iter_content.return_value = [b"podcast audio content"]
+        mock_response.__enter__.return_value = mock_response
+        mock_response.__exit__.return_value = None
+        mock_get.return_value = mock_response
+
+        expected_path = downloader.get_and_make_download_path(test_post.title)
+        result = downloader.download_episode(test_post, dest_path=str(expected_path))
+
+        mock_get.assert_called_once_with(
+            audio_url, headers=mock.ANY, stream=True, timeout=60
+        )
+        assert result == str(expected_path)
+
+
 @mock.patch("podcast_processor.podcast_downloader.validators.url")
 @mock.patch("podcast_processor.podcast_downloader.abort")
 def test_download_episode_invalid_url(
