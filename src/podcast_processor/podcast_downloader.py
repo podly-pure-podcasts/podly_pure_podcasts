@@ -60,7 +60,9 @@ class PodcastDownloader:
 
         # If we get here, the file is missing or zero bytes -> perform download
         audio_link = post.download_url
-        if audio_link is None or not validators.url(audio_link):
+        # strict_query=False: publishers append bare flags such as "&nocache"
+        # (This American Life), which strict validation rejects as a bad query field.
+        if audio_link is None or not validators.url(audio_link, strict_query=False):
             abort(404)
             return None
 

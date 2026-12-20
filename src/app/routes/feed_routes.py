@@ -244,7 +244,7 @@ def add_feed() -> ResponseReturnValue:  # noqa: PLR0912
     if current_app.config.get("developer_mode") and url.startswith("http://test-feed/"):
         return handle_developer_mode_feed(url, user)
 
-    if not validators.url(url):
+    if not validators.url(url, strict_query=False):
         return make_response(("Invalid URL", 400))
 
     try:
