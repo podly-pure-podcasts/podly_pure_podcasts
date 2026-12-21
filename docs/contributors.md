@@ -260,7 +260,7 @@ We welcome contributions to Podly! Here's how you can help:
    git checkout -b feature/your-feature-name
    ```
 4. Before opening a pull request, run the [automated smoke tests](automated_smoke_testing.md) against a fresh instance of your branch.
-5. Create a pull request with a target branch of Preview
+5. Create a pull request with a target branch of `main`
 
 #### Application Ports
 
