@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-We only support the latest on main & preview.
+We only support the latest on main.
 
 ## Reporting a Vulnerability
 
