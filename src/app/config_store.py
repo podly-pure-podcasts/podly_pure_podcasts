@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+from datetime import UTC, datetime
 from typing import Any
 
 from flask import current_app
@@ -11,6 +12,7 @@ from app.extensions import db, scheduler
 from app.logger import configure_log_rotation
 from app.models import (
     AppSettings,
+    Feed,
     LLMSettings,
     OutputSettings,
     ProcessingSettings,
@@ -47,6 +49,15 @@ _LOG_SETTING_LIMITS: dict[str, tuple[int, int]] = {
     "log_max_mb": (0, DEFAULTS.APP_LOG_MAX_MB),
     "log_backup_count": (1, DEFAULTS.APP_LOG_BACKUP_COUNT),
 }
+
+
+def _normalize_feed_title_template(value: Any) -> str:
+    """Tidy a feed title template; one without ``{title}`` gives the default.
+
+    Without the placeholder every feed would get the same title.
+    """
+    template = str(value or "").strip()
+    return template if "{title}" in template else DEFAULTS.APP_FEED_TITLE_TEMPLATE
 
 
 def _parse_int(val: Any, *, env_name: str = "") -> int | None:
@@ -175,6 +186,7 @@ def ensure_defaults() -> None:
             "whisper_cost_rate_per_hour": DEFAULTS.APP_WHISPER_COST_RATE_PER_HOUR,
             "log_max_mb": DEFAULTS.APP_LOG_MAX_MB,
             "log_backup_count": DEFAULTS.APP_LOG_BACKUP_COUNT,
+            "feed_title_template": DEFAULTS.APP_FEED_TITLE_TEMPLATE,
         },
     )
 
@@ -255,6 +267,7 @@ def read_combined() -> dict[str, Any]:
             "whisper_cost_rate_per_hour": app_s.whisper_cost_rate_per_hour,
             "log_max_mb": app_s.log_max_mb,
             "log_backup_count": app_s.log_backup_count,
+            "feed_title_template": app_s.feed_title_template,
         },
     }
 
@@ -383,6 +396,7 @@ def _update_section_app(data: dict[str, Any]) -> tuple[int | None, int | None]:
     assert row is not None
     old_interval: int | None = row.background_update_interval_minute
     old_retention: int | None = row.post_cleanup_retention_days
+    old_title_template = row.feed_title_template
     for key in [
         "background_update_interval_minute",
         "automatically_whitelist_new_episodes",
@@ -395,13 +409,22 @@ def _update_section_app(data: dict[str, Any]) -> tuple[int | None, int | None]:
         "whisper_cost_rate_per_hour",
         "log_max_mb",
         "log_backup_count",
+        "feed_title_template",
     ]:
         if key in data:
             value = data[key]
             if key in _LOG_SETTING_LIMITS:
                 minimum, default = _LOG_SETTING_LIMITS[key]
                 value = _int_at_least(value, minimum, default)
+            elif key == "feed_title_template":
+                value = _normalize_feed_title_template(value)
             setattr(row, key, value)
+    if row.feed_title_template != old_title_template:
+        # Every feed's XML changes, so stop answering readers with 304s.
+        Feed.query.update(
+            {Feed.last_changed_at: datetime.now(UTC).replace(tzinfo=None)},
+            synchronize_session=False,
+        )
     safe_commit(
         db.session,
         must_succeed=True,
@@ -625,6 +648,9 @@ def to_pydantic_config() -> PydanticConfig:
         log_backup_count=_int_at_least(
             data["app"].get("log_backup_count"),
             *_LOG_SETTING_LIMITS["log_backup_count"],
+        ),
+        feed_title_template=_normalize_feed_title_template(
+            data["app"].get("feed_title_template")
         ),
     )
 

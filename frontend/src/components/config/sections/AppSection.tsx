@@ -74,6 +74,19 @@ export default function AppSection() {
             }
           />
         </Field>
+
+        <Field
+          label="Feed title template"
+          hint="How each feed is named in podcast apps. {title} is the podcast's own title: use {title} alone for no tag, or {title} [podly] to put it at the end. Blank, or without {title}, means the default, [podly] {title}."
+        >
+          <input
+            className="input"
+            type="text"
+            placeholder="[podly] {title}"
+            value={pending?.app?.feed_title_template ?? ''}
+            onChange={(e) => setField(['app', 'feed_title_template'], e.target.value)}
+          />
+        </Field>
       </Section>
 
       <Section title="Cost estimates" description="Used by the Costs tab to estimate spend.">

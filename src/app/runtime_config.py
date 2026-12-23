@@ -52,4 +52,5 @@ else:
         llm_service_tier=DEFAULTS.LLM_SERVICE_TIER,
         log_max_mb=DEFAULTS.APP_LOG_MAX_MB,
         log_backup_count=DEFAULTS.APP_LOG_BACKUP_COUNT,
+        feed_title_template=DEFAULTS.APP_FEED_TITLE_TEMPLATE,
     )
