@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.writer.feed_freshness import touch_feed_if_rendered_fields_change
 from app.writer.protocol import WriteCommand, WriteCommandType, WriteResult
 
 
@@ -29,6 +30,7 @@ def execute_model_command(
                 cmd.id, False, error=f"Record not found: {cmd.model} {pk}"
             )
 
+        touch_feed_if_rendered_fields_change(cmd.model, obj, cmd.data)
         for k, v in cmd.data.items():
             if k != "id" and hasattr(obj, k):
                 setattr(obj, k, v)
