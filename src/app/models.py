@@ -616,6 +616,12 @@ class AppSettings(db.Model):  # type: ignore[name-defined, misc]
         nullable=False,
         default=DEFAULTS.APP_LOG_BACKUP_COUNT,
     )
+    # Title of each generated feed; "{title}" is the podcast's own title.
+    feed_title_template = db.Column(
+        db.Text,
+        nullable=False,
+        default=DEFAULTS.APP_FEED_TITLE_TEMPLATE,
+    )
 
     # Hash of the environment variables used to seed configuration.
     # Used to detect changes in environment variables between restarts.

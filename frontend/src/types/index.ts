@@ -178,6 +178,7 @@ export interface AppConfigUI {
   whisper_cost_rate_per_hour: number;
   log_max_mb: number | null;
   log_backup_count: number | null;
+  feed_title_template: string;
 }
 
 export interface CombinedConfig {

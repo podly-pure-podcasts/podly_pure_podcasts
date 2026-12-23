@@ -180,6 +180,10 @@ class Config(BaseModel):
         default=DEFAULTS.APP_LOG_BACKUP_COUNT,
         description="Number of rotated log files (app.log.1, app.log.2, ...) to keep.",
     )
+    feed_title_template: str = Field(
+        default=DEFAULTS.APP_FEED_TITLE_TEMPLATE,
+        description="Title of each generated feed. {title} is the podcast's own title.",
+    )
 
     def redacted(self) -> Config:
         return self.model_copy(

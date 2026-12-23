@@ -789,6 +789,12 @@ def get_aggregate_feed_last_changed_at(user: User | None) -> datetime.datetime:
     return latest.astimezone(datetime.UTC)
 
 
+def _render_feed_title(feed: Feed) -> str:
+    """Title shown in podcast apps, from the template on the Config page."""
+    # Plain replacement, not str.format: braces elsewhere are ordinary text.
+    return config.feed_title_template.replace("{title}", feed.title)
+
+
 def generate_feed_xml(feed: Feed) -> Any:
     logger.info(f"Generating XML for feed with ID: {feed.id}")
 
@@ -822,7 +828,7 @@ def generate_feed_xml(feed: Feed) -> Any:
     last_build_date = format_datetime(_feed_last_changed_at_aware(feed))
 
     rss_feed = PyRSS2Gen.RSS2(
-        title="[podly] " + feed.title,
+        title=_render_feed_title(feed),
         link=link,
         description=_normalize_feed_text(feed.description),
         lastBuildDate=last_build_date,
