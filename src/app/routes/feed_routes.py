@@ -457,12 +457,14 @@ def _client_has_current_version(
 ) -> bool:
     """True if the request signals it already has this exact response.
 
-    Honors `If-None-Match` (preferred) and `If-Modified-Since` (legacy).
+    Honors `If-None-Match`, or `If-Modified-Since` when no tag was sent. A tag
+    that doesn't match must win over the date (RFC 9110 section 13.1.3): dates
+    have one-second resolution, so a change in the same second looks unmodified.
     `etag` is the bare digest (without surrounding quotes).
     """
     # Gzipped responses carry a weak ETag, so match weak tags too.
-    if request.if_none_match and request.if_none_match.contains_weak(etag):
-        return True
+    if request.if_none_match:
+        return request.if_none_match.contains_weak(etag)
     if last_modified_aware is not None and request.if_modified_since is not None:
         # HTTP dates are second-resolution; drop microseconds before comparing.
         lm = last_modified_aware.replace(microsecond=0)

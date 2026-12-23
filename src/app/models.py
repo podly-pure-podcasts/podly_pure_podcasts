@@ -55,10 +55,10 @@ class Feed(db.Model):  # type: ignore[name-defined, misc]
     # left out of the Podly RSS feed unless whitelisted by hand. Null = none.
     episode_title_exclude_strings = db.Column(db.Text, nullable=True)
     language = db.Column(db.Text, nullable=True)
-    # Bumped by `refresh_feed_action` whenever something actually changes
-    # (new posts, post field updates, channel-level updates). Used as the
-    # `lastBuildDate` and as the input to the response ETag, so unchanged
-    # feeds can short-circuit reader polls with a 304.
+    # Bumped by the writer whenever a write changes what the feed XML renders
+    # (see app.writer.feed_freshness). Used as the `lastBuildDate` and as the
+    # input to the response ETag, so unchanged feeds can short-circuit reader
+    # polls with a 304.
     last_changed_at = db.Column(db.DateTime, nullable=False, default=_utc_now_naive)
 
     posts = db.relationship(

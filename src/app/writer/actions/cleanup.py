@@ -16,6 +16,7 @@ from app.models import (
     ProcessingJob,
     TranscriptSegment,
 )
+from app.writer.feed_freshness import touch_feeds
 from shared.processing_paths import find_existing_processed_audio_path
 
 logger = logging.getLogger("writer")
@@ -46,6 +47,7 @@ def cleanup_missing_audio_paths_action(params: dict[str, Any]) -> int:
     )
 
     changed_guids = []
+    changed_feed_ids: set[int] = set()
     for post, feed_title in inconsistent_posts:
         changed = False
         existing_processed_path = find_existing_processed_audio_path(
@@ -58,9 +60,11 @@ def cleanup_missing_audio_paths_action(params: dict[str, Any]) -> int:
             resolved_processed_path = str(existing_processed_path)
             if post.processed_audio_path != resolved_processed_path:
                 post.processed_audio_path = resolved_processed_path
+                changed_feed_ids.add(post.feed_id)
                 changed = True
         elif post.processed_audio_path:
             post.processed_audio_path = None
+            changed_feed_ids.add(post.feed_id)
             changed = True
         if post.unprocessed_audio_path and not os.path.exists(
             post.unprocessed_audio_path
@@ -70,6 +74,8 @@ def cleanup_missing_audio_paths_action(params: dict[str, Any]) -> int:
 
         if changed:
             changed_guids.append(post.guid)
+
+    touch_feeds(changed_feed_ids)
 
     if changed_guids:
         latest_jobs: dict[str, ProcessingJob] = {}
@@ -138,6 +144,7 @@ def clear_post_processing_data_action(params: dict[str, Any]) -> dict[str, Any]:
     post.processing_failed = False
     post.refined_ad_boundaries = None
     post.refined_ad_boundaries_updated_at = None
+    touch_feeds([post.feed_id])
 
     logger.info(
         "[WRITER] clear_post_processing_data_action: completed post_id=%s", post_id
@@ -213,6 +220,7 @@ def clear_post_processing_data_keep_transcript_action(
     post.processing_failed = False
     post.refined_ad_boundaries = None
     post.refined_ad_boundaries_updated_at = None
+    touch_feeds([post.feed_id])
 
     logger.info(
         "[WRITER] clear_post_processing_data_keep_transcript_action: completed "
@@ -282,6 +290,7 @@ def cleanup_processed_post_files_only_action(params: dict[str, Any]) -> dict[str
     post.processed_audio_path = None
     # Un-whitelist the post (prevents re-queuing for processing)
     post.whitelisted = False
+    touch_feeds([post.feed_id])
 
     # DO NOT delete: ModelCall, ProcessingJob, TranscriptSegment, Identification
     # DO NOT null: post.duration

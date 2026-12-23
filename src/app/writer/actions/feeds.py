@@ -19,6 +19,7 @@ from app.models import (
     TranscriptSegment,
     UserFeed,
 )
+from app.writer.feed_freshness import touch_feeds
 
 
 def _apply_existing_post_updates(
@@ -189,10 +190,14 @@ def whitelist_post_action(params: dict[str, Any]) -> dict[str, Any]:
     if not post_id:
         raise ValueError("post_id is required")
 
-    updated = Post.query.filter_by(id=int(post_id)).update(
-        {Post.whitelisted: True}, synchronize_session=False
-    )
-    return {"post_id": int(post_id), "updated": int(updated)}
+    post = db.session.get(Post, int(post_id))
+    if post is None:
+        return {"post_id": int(post_id), "updated": 0}
+
+    if not post.whitelisted:
+        post.whitelisted = True
+        touch_feeds([post.feed_id])
+    return {"post_id": int(post_id), "updated": 1}
 
 
 def ensure_user_feed_membership_action(params: dict[str, Any]) -> dict[str, Any]:
@@ -255,6 +260,7 @@ def whitelist_latest_post_for_feed_action(params: dict[str, Any]) -> dict[str, A
         return {"updated": False, "post_guid": latest.guid}
 
     latest.whitelisted = True
+    touch_feeds([latest.feed_id])
     db.session.flush()
     return {"updated": True, "post_guid": latest.guid}
 
@@ -269,6 +275,8 @@ def toggle_whitelist_all_for_feed_action(params: dict[str, Any]) -> dict[str, An
         {Post.whitelisted: bool(new_status)},
         synchronize_session=False,
     )
+    if updated:
+        touch_feeds([int(feed_id)])
     return {"feed_id": int(feed_id), "updated_count": int(updated)}
 
 
