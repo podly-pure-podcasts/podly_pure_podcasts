@@ -10,6 +10,7 @@ from sqlalchemy import event
 
 from app.extensions import db
 from app.models import Feed, ModelCall, Post, TranscriptSegment, User
+from app.routes.main_routes import main_bp
 from app.routes.post_routes import post_bp
 from app.runtime_config import config as runtime_config
 from shared.config import LocalWhisperConfig
@@ -119,6 +120,50 @@ def test_stream_route_accepts_guid_with_slashes(app, tmp_path):
     response = app.test_client().get(f"/post/{_encoded_guid(guid)}.mp3")
     assert response.status_code == 200
     assert response.data == b"processed audio"
+
+
+@pytest.mark.parametrize(
+    "path_template",
+    [
+        "/post/{}.mp3",
+        "/post/{}/original.mp3",
+        "/api/posts/{}/audio",
+        "/api/posts/{}/download",
+        "/api/posts/{}/download/original",
+    ],
+)
+def test_audio_routes_accept_guid_with_leading_slash(app, tmp_path, path_template):
+    app.testing = True
+    app.register_blueprint(main_bp)
+    app.register_blueprint(post_bp)
+
+    with app.app_context():
+        feed = Feed(title="Leading Slash Feed", rss_url="https://example.com/feed.xml")
+        db.session.add(feed)
+        db.session.commit()
+
+        audio = tmp_path / "episode.mp3"
+        audio.write_bytes(b"episode audio")
+
+        post = Post(
+            feed_id=feed.id,
+            guid="/1bd30f60cdaaadfd788316adf206cabc",
+            download_url="https://example.com/audio.mp3",
+            title="Leading Slash Episode",
+            whitelisted=True,
+            processed_audio_path=str(audio),
+            unprocessed_audio_path=str(audio),
+        )
+        db.session.add(post)
+        db.session.commit()
+        guid = post.guid
+
+    with mock.patch("app.routes.post_routes.increment_download_count"):
+        response = app.test_client().get(path_template.format(_encoded_guid(guid)))
+
+    assert response.status_code == 200
+    assert response.mimetype == "audio/mpeg"
+    assert response.data == b"episode audio"
 
 
 def test_download_endpoints_increment_counter(app, tmp_path):
