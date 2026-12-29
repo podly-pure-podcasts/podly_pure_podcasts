@@ -134,7 +134,7 @@ def _resolve_post_guid(path: str) -> str | None:
     """Extract the full post GUID from a token-protected episode path.
 
     GUIDs are stored verbatim from upstream feeds and may contain ``/`` and
-    ``.``; the episode routes use the ``path`` converter, so take everything
+    ``.``; the episode routes use the ``guid`` converter, so take everything
     between the route prefix and its known suffix rather than one segment.
     """
     for prefix, suffixes in (
