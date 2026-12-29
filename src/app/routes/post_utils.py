@@ -7,6 +7,7 @@ import flask
 
 from app.jobs_manager import get_jobs_manager
 from app.models import Feed, Post
+from app.routes.held_download import hold_download, recent_failure_response
 from app.runtime_config import config as runtime_config
 from app.writer.client import writer_client
 
@@ -66,6 +67,10 @@ def missing_processed_audio_response(post: Post, p_guid: str) -> flask.Response:
         logger.warning("Processed audio not found for post: %s", post.id)
         return flask.make_response(("Processed audio not found", 404))
 
+    failure_response = recent_failure_response(p_guid)
+    if failure_response:
+        return failure_response
+
     logger.info(
         "Auto-processing on audio request is enabled; queuing processing for %s",
         p_guid,
@@ -85,6 +90,10 @@ def missing_processed_audio_response(post: Post, p_guid: str) -> flask.Response:
         "running": 202,
         "started": 202,
     }.get(status or "pending", 202)
+    if status_code == 202:
+        held_response = hold_download(post)
+        if held_response:
+            return held_response
     message = job_response.get(
         "message",
         "Processing queued because audio was not ready yet",
