@@ -211,6 +211,7 @@ Podly can be run in Docker with support for both NVIDIA GPU and non-NVIDIA envir
 - `PUID`/`PGID`: User/group IDs for file permissions (automatically set by run script)
 - `CUDA_VISIBLE_DEVICES`: GPU device selection for CUDA acceleration
 - `CORS_ORIGINS`: Backend CORS configuration (defaults to accept requests from any origin)
+- `HOLD_DOWNLOADS`: Keep a podcast app's download open until the episode is processed instead of answering 202 (default `false`; needs `SERVER_THREADS` of 2 or more)
 
 **Env Var Precedence for Config Settings**:
 
